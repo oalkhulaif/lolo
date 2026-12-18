@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<!-- Added to a phone's home screen, open full-screen without the browser bars -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Lily Point-Lines</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
@@ -267,13 +271,15 @@ const BOX = (() => {
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, hw: (x1 - x0) / 2, hh: (y1 - y0) / 2 };
 })();
 
-// Landscape keeps the original framing (stems run off the bottom edge).
-// Portrait shows the whole bouquet, centred and as large as the screen allows.
+// Landscape keeps the original framing: the bouquet fills the height and the stems run off the bottom.
+// Portrait fills the screen the same way; on narrow phones the sides run off-screen and drift or drag into view.
 function framing(asp) {
-  const wideF = Math.min(3, 6 * asp / 1.8);
-  const fitF = Math.min(0.90 * asp / BOX.hw, 0.94 / BOX.hh);  // more side margin: the sway moves it sideways
+  const wideF = Math.min(3, 6 * asp / 1.8), tallF = 2.9;
   const k = smooth(1.0, 0.8, asp);                       // 0 on landscape, 1 on portrait
-  return { f: wideF + (fitF - wideF) * k, ox: -6 * BOX.cx * k, oy: 0.22 + (-6 * BOX.cy - 0.22) * k };
+  const f = wideF + (tallF - wideF) * k;
+  const oyTall = 6 * (0.95 / f - (BOX.cy + BOX.hh));     // bud tip just below the top edge
+  return { f, ox: -6 * BOX.cx * k, oy: 0.22 + (oyTall - 0.22) * k,
+           over: Math.max(0, BOX.hw * f / asp - 0.97) };  // how far the sides run off-screen (screen units)
 }
 
 const VS = `
@@ -333,28 +339,45 @@ if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);
 
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
 const aim = e => { mouse.tx = clamp(e.clientX / W * 2 - 1, -1, 1); mouse.ty = clamp(e.clientY / H * 2 - 1, -1, 1); };
-addEventListener('pointermove', aim);
-addEventListener('pointerdown', aim);   // touch: tilt toward the finger as soon as it lands
-// A finger has no hover, so drift back to centre when it lifts
-const settle = e => { if (e.pointerType !== 'mouse') mouse.tx = mouse.ty = 0; };
-addEventListener('pointerup', settle); addEventListener('pointercancel', settle);
+// Touch: drag to slide the bouquet with the finger (as far as its sides run off-screen) and tilt it;
+// it glides back when the finger lifts
+const drag = { on: false, x0: 0, y0: 0, p0: 0, tx0: 0, ty0: 0 };
+let pointer = 'mouse', pan = 0, panT = 0, OVER = 0;
+addEventListener('pointerdown', e => {
+  pointer = e.pointerType; if (pointer === 'mouse') return aim(e);
+  if (!e.isPrimary) return;
+  Object.assign(drag, { on: true, x0: e.clientX, y0: e.clientY, p0: pan, tx0: mouse.x, ty0: mouse.y });
+});
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { pointer = 'mouse'; return aim(e); }
+  if (!drag.on || !e.isPrimary) return;
+  const dx = (e.clientX - drag.x0) / W * 2, dy = (e.clientY - drag.y0) / H * 2;
+  panT = clamp(drag.p0 + dx, -OVER, OVER);
+  mouse.tx = clamp(drag.tx0 + dx * 1.5, -1, 1); mouse.ty = clamp(drag.ty0 + dy * 1.5, -1, 1);
+});
+const release = e => { if (e.pointerType === 'mouse' || !e.isPrimary) return; drag.on = false; panT = mouse.tx = mouse.ty = 0; };
+addEventListener('pointerup', release); addEventListener('pointercancel', release);
 let paused = false, t = 0, last = performance.now();
 addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
 
 function frameLoop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!paused) t += dt;
-  mouse.x += (mouse.tx - mouse.x) * 0.05; mouse.y += (mouse.ty - mouse.y) * 0.05;
+  // a mouse eases in slowly (as before); a finger is followed closely and glides back a little slower
+  const ease = pointer === 'mouse' ? 0.05 : 1 - Math.exp(-dt * (drag.on ? 18 : 5));
+  mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease; pan += (panT - pan) * ease;
   const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28, ax = Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16;
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
   // R = Rx * Ry  (column-major)
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
   const asp = cv.width / cv.height, view = framing(asp);
+  OVER = view.over;   // 0 unless the sides run off-screen (narrow portrait screens)
+  const slide = clamp(pan + Math.sin(t * 0.23) * 0.5 * OVER, -OVER, OVER);   // drag + slow drift, in sync with the sway
   gl.depthMask(true);   // must be on, or the depth buffer is never cleared
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   gl.uniformMatrix3fv(U.uR, false, R);
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
-  gl.uniform1f(U.uF, view.f); gl.uniform2f(U.uOff, view.ox, view.oy);
+  gl.uniform1f(U.uF, view.f); gl.uniform2f(U.uOff, view.ox + slide * 6 * asp / view.f, view.oy);
   gl.uniform1f(U.uPs, Math.max(1.6, view.f * cv.height / 1080));   // points scale with the bouquet's on-screen size
   gl.uniform1f(U.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
 
