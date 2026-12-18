@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Lily Point-Lines</title>
+<title>lolo</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;
@@ -34,8 +34,10 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const LIGHT = norm([-0.35, 0.55, 0.78]);
 
 const PTS = [], HAIR = [], CONN = [];
-const surfSamples = [];               
-function put(arr, p, c, v, seed, flag) { arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], seed, flag); }
+const surfSamples = [];
+// x y z | r g b | vector | seed | tip | r g b of the other face (only petals' faces differ)
+const STRIDE = 14;
+function put(arr, p, c, v, seed, flag, c2 = c) { arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], seed, flag, c2[0], c2[1], c2[2]); }
 
 function frame(center, axis) {
   const Z = norm(axis);
@@ -93,37 +95,34 @@ function addPetal(fr, o, mode, nPts, nHair) {
     const Pu = S.pos(u + e, v), Pv = S.pos(u, v + e);
     let nl = norm(cross([Pu[0] - P[0], Pu[1] - P[1], Pu[2] - P[2]], [Pv[0] - P[0], Pv[1] - P[1], Pv[2] - P[2]]));
     const ni = S.inner(u); if (nl[0] * ni[0] + nl[1] * ni[1] + nl[2] * ni[2] < 0) nl = [-nl[0], -nl[1], -nl[2]];
-    let n = fr.dir(nl);
-    const W = fr.pt(P);
-    let front = n[2] > 0; if (!front) n = [-n[0], -n[1], -n[2]];
-    let c;
+    const n = fr.dir(nl), W = fr.pt(P);                 // n: the inner face's normal
+    let c, cb;                                           // c: the inner face's colour, cb: the outer face's
     if (mode === 'leaf') {
       c = mix3(C.leafD, C.leafL, 0.25 + 0.5 * rand() * u); if (av < 0.06) c = mix3(c, C.leafL, 0.6);
     } else if (mode === 'wilt') {
       c = mix3(C.wiltY, C.wiltP, smooth(0.25, 0.9, av) * 0.8 + 0.15 * Math.sin(u * 9 + v * 3));
       c = mix3(c, C.pale, smooth(0.86, 1, av) * 0.8);
-    } else if (front) {
+    } else {
       c = mix3(C.crimson, C.pink, smooth(0.3, 0.85, av));
       if (av < 0.12 && u > 0.25) c = mix3(c, C.deep, 0.35 * (1 - av / 0.12));
       c = mix3(c, C.pale, Math.max(smooth(0.8, 1.0, av), smooth(0.86, 1, u) * 0.6));
       const nect = (1 - smooth(0.12, 0.5, u)) * (1 - smooth(0.08, 0.3 + 0.2 * (1 - u), av));
       c = mix3(c, C.nectar, nect);
-    } else {
-      c = mix3(C.backPink, C.backGreen, (1 - smooth(0.0, 0.35, av)) * 0.75);
-      c = mix3(c, C.pale, smooth(0.8, 1, av) * 0.7);
+      cb = mix3(C.backPink, C.backGreen, (1 - smooth(0.0, 0.35, av)) * 0.75);
+      cb = mix3(cb, C.pale, smooth(0.8, 1, av) * 0.7);
     }
-    if (mode !== 'leaf' && (front || mode === 'wilt')) {
+    if (mode !== 'leaf') {                               // spots: a lily's inner face, both faces of the wilted one
       const w = S.width(u);
       for (let s = 0; s < spots.length; s++) {
         const sp = spots[s], du = (u - sp[0]) * o.L, dv = (v - sp[1]) * w;
         if (du * du * 0.5 + dv * dv < sp[2] * sp[2]) { c = mix3(c, C.deep, mode === 'lily' ? 0.9 : 0.5); break; }
       }
     }
-    const diff = Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
-    let sh = (0.36 + 0.8 * diff) * (0.55 + 0.45 * smooth(0, 0.3, u)) * (0.84 + 0.3 * rand());
-    if (rand() < 0.04) sh *= 1.5;                     // sparkle grains
-    c = [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)];
-    put(PTS, W, c, [0, 0, 0], rand(), 0);
+    if (mode !== 'lily') cb = c;
+    // Grain here; the shader picks the face toward the camera and lights it, so the petals look right from any side
+    let g = (0.55 + 0.45 * smooth(0, 0.3, u)) * (0.84 + 0.3 * rand());
+    if (rand() < 0.04) g *= 1.5;                      // sparkle grains
+    put(PTS, W, c.map(x => x * g), n, rand(), 0, cb.map(x => x * g));
     if (i % 14 === 0) surfSamples.push(W);
   }
   for (let i = 0; i < nHair; i++) {
@@ -254,8 +253,9 @@ function buildScene() {
     if (dx < 0.25 || dx > 1.3) continue;
     const z = Math.min(a[2], b[2]) - rnd(0.2, 0.5), g = rnd(0.3, 0.9);
     const col = [g, g * 0.95, g * 0.93];
-    put(CONN, [a[0], a[1], z], col, [0, 0, 0], rand(), 0);
-    put(CONN, [b[0], b[1], z], col, [0, 0, 0], rand(), 0);
+    // each end sits on the flower and is pushed back from the camera after turning (aVec), so the web stays behind from any side
+    put(CONN, a, col, [0, 0, z - a[2]], rand(), 0);
+    put(CONN, b, col, [0, 0, z - b[2]], rand(), 0);
     made++;
   }
 }
@@ -264,15 +264,24 @@ buildScene();
 // How big the bouquet looks to the camera (x/w, y/w with w = 6 - z), so portrait screens can frame it whole
 const BOX = (() => {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (let i = 0; i < PTS.length; i += 11) {
+  for (let i = 0; i < PTS.length; i += STRIDE) {
     const w = 6 - PTS[i + 2], x = PTS[i] / w, y = PTS[i + 1] / w;
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, hw: (x1 - x0) / 2, hh: (y1 - y0) / 2 };
 })();
+// The bouquet turns about an upright axis through its middle, so it spins in place
+const PIV = (() => {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < PTS.length; i += STRIDE) {
+    const x = PTS[i], z = PTS[i + 2];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+  }
+  return [(x0 + x1) / 2, 0, (z0 + z1) / 2];
+})();
 
 // Landscape keeps the original framing: the bouquet fills the height and the stems run off the bottom.
-// Portrait fills the screen the same way; on narrow phones the sides run off-screen and drift or drag into view.
+// Portrait fills the screen the same way; on narrow phones the sides run off-screen and drift slowly into view.
 function framing(asp) {
   const wideF = Math.min(3, 6 * asp / 1.8), tallF = 2.9;
   const k = smooth(1.0, 0.8, asp);                       // 0 on landscape, 1 on portrait
@@ -283,8 +292,9 @@ function framing(asp) {
 }
 
 const VS = `
-attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
-uniform mat3 uR; uniform vec2 uOff; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair;
+attribute vec3 aPos, aCol, aVec, aCol2; attribute vec2 aSF;
+uniform mat3 uR; uniform vec3 uPiv, uLight; uniform vec2 uOff;
+uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair, uBack, uLit, uSpin;
 varying vec4 vC;
 vec3 flow(vec3 p, float t){
   return vec3(
@@ -301,28 +311,36 @@ void main(){
   vec3 hv = aVec * uHair * (0.7 + 0.5*sin(uT*1.4 + s*40.0));
   hv += length(aVec) * 0.4 * vec3(sin(uT*2.1 + s*61.0), cos(uT*1.7 + s*47.0), sin(uT*1.3 + s*29.0));
   p += tip * hv;
-  vec3 q = uR * p;
+  vec3 q = uR * (p - uPiv) + uPiv + uBack * aVec;              // uBack: the web lines' push away from the camera
   float w = 6.0 - q.z;
   gl_Position = vec4((q.x + uOff.x)*uF/uAsp, (q.y + uOff.y)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = uPs * 6.0 / w;
-  vC = vec4(aCol, uAlpha * (1.0 - 0.45*tip));
+  vec3 col = aCol;
+  if (uLit > 0.5 && dot(aVec, aVec) > 0.0) {   // a petal or leaf: show the face turned toward the camera, lit from the front
+    float ca = cos(uSpin), sa = sin(uSpin);
+    vec3 n = vec3(ca*aVec.x + sa*aVec.z, aVec.y, ca*aVec.z - sa*aVec.x);
+    bool inner = n.z > 0.0;
+    col = min(vec3(1.0), (inner ? aCol : aCol2) * (0.36 + 0.8 * max(0.0, dot(inner ? n : -n, uLight))));
+  }
+  vC = vec4(col, uAlpha * (1.0 - 0.45*tip));
 }`;
 const FS = `precision mediump float; varying vec4 vC; void main(){ gl_FragColor = vC; }`;
 function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
 const prog = gl.createProgram();
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
-const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF']) loc[n] = gl.getAttribLocation(prog, n);
-const U = {}; for (const n of ['uR', 'uOff', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair']) U[n] = gl.getUniformLocation(prog, n);
+const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF', 'aCol2']) loc[n] = gl.getAttribLocation(prog, n);
+const U = {}; for (const n of ['uR', 'uPiv', 'uLight', 'uOff', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair', 'uBack', 'uLit', 'uSpin']) U[n] = gl.getUniformLocation(prog, n);
 
-function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
+function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / STRIDE }; }
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
 function bind(o) {
-  gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 44;
+  gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = STRIDE * 4;
   gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, S, 0);
   gl.enableVertexAttribArray(loc.aCol); gl.vertexAttribPointer(loc.aCol, 3, gl.FLOAT, false, S, 12);
   gl.enableVertexAttribArray(loc.aVec); gl.vertexAttribPointer(loc.aVec, 3, gl.FLOAT, false, S, 24);
   gl.enableVertexAttribArray(loc.aSF); gl.vertexAttribPointer(loc.aSF, 2, gl.FLOAT, false, S, 36);
+  gl.enableVertexAttribArray(loc.aCol2); gl.vertexAttribPointer(loc.aCol2, 3, gl.FLOAT, false, S, 44);
 }
 
 let W, H, DPR;
@@ -337,57 +355,73 @@ function resize() {
 addEventListener('resize', resize); resize();
 if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);
 
+// A hovering mouse leans the bouquet toward it, as in the original
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
 const aim = e => { mouse.tx = clamp(e.clientX / W * 2 - 1, -1, 1); mouse.ty = clamp(e.clientY / H * 2 - 1, -1, 1); };
-// Touch: drag to slide the bouquet with the finger (as far as its sides run off-screen) and tilt it;
-// it glides back when the finger lifts
-const drag = { on: false, x0: 0, y0: 0, p0: 0, tx0: 0, ty0: 0 };
-let pointer = 'mouse', pan = 0, panT = 0, OVER = 0;
+// Drag (finger or mouse) to spin it all the way round: it stays where you leave it, and a flick keeps it turning
+// for a moment. Dragging up or down tilts it a little; that settles back when you let go.
+const spin = { a: 0, v: 0 }, drag = { on: false, id: 0, x: 0, y0: 0, t: 0, v: 0 };
+let pointer = 'mouse', tilt = 0, tiltT = 0, OVER = 0;
 addEventListener('pointerdown', e => {
-  pointer = e.pointerType; if (pointer === 'mouse') return aim(e);
-  if (!e.isPrimary) return;
-  Object.assign(drag, { on: true, x0: e.clientX, y0: e.clientY, p0: pan, tx0: mouse.x, ty0: mouse.y });
+  pointer = e.pointerType;
+  if (!e.isPrimary || e.button > 0) return;
+  Object.assign(drag, { on: true, id: e.pointerId, x: e.clientX, y0: e.clientY, t: e.timeStamp, v: 0 });
+  spin.v = 0;                                          // a touch catches it mid-spin
 });
 addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse') { pointer = 'mouse'; return aim(e); }
-  if (!drag.on || !e.isPrimary) return;
-  const dx = (e.clientX - drag.x0) / W * 2, dy = (e.clientY - drag.y0) / H * 2;
-  panT = clamp(drag.p0 + dx, -OVER, OVER);
-  mouse.tx = clamp(drag.tx0 + dx * 1.5, -1, 1); mouse.ty = clamp(drag.ty0 + dy * 1.5, -1, 1);
+  if (!drag.on) { if (e.pointerType === 'mouse') { pointer = 'mouse'; aim(e); } return; }
+  if (e.pointerId !== drag.id) return;
+  if (e.pointerType === 'mouse' && !(e.buttons & 1)) return release(e);   // button let go outside the window
+  const da = (e.clientX - drag.x) / Math.min(W, 900) * TAU, dt = (e.timeStamp - drag.t) / 1000;   // a phone's width = one turn
+  spin.a = (spin.a + da) % TAU;
+  if (dt > 0) drag.v += (da / dt - drag.v) * Math.min(1, dt * 20);   // recent speed, for the flick
+  drag.x = e.clientX; drag.t = e.timeStamp;
+  tiltT = clamp((e.clientY - drag.y0) / H * 1.4, -0.35, 0.35);
 });
-const release = e => { if (e.pointerType === 'mouse' || !e.isPrimary) return; drag.on = false; panT = mouse.tx = mouse.ty = 0; };
+const release = e => {
+  if (!drag.on || e.pointerId !== drag.id) return;
+  drag.on = false; tiltT = 0;
+  spin.v = e.timeStamp - drag.t < 80 ? clamp(drag.v, -12, 12) : 0;   // held still before letting go: no flick
+};
 addEventListener('pointerup', release); addEventListener('pointercancel', release);
 let paused = false, t = 0, last = performance.now();
 addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
 
 function frameLoop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!paused) t += dt;
-  // a mouse eases in slowly (as before); a finger is followed closely and glides back a little slower
-  const ease = pointer === 'mouse' ? 0.05 : 1 - Math.exp(-dt * (drag.on ? 18 : 5));
-  mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease; pan += (panT - pan) * ease;
-  const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28, ax = Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16;
+  if (!drag.on && spin.v) {                            // a flick coasts to a stop
+    spin.a = (spin.a + spin.v * dt) % TAU; spin.v *= Math.exp(-dt * 2);
+    if (Math.abs(spin.v) < 0.02) spin.v = 0;
+  }
+  const ease = pointer === 'mouse' ? 0.05 : 1 - Math.exp(-dt * 5);   // the hover lean eases in slowly, as before
+  mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease;
+  tilt += (tiltT - tilt) * (1 - Math.exp(-dt * (drag.on ? 18 : 5)));
+  const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28 + spin.a, ax = Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16 + tilt;
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
   // R = Rx * Ry  (column-major)
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
   const asp = cv.width / cv.height, view = framing(asp);
   OVER = view.over;   // 0 unless the sides run off-screen (narrow portrait screens)
-  const slide = clamp(pan + Math.sin(t * 0.23) * 0.5 * OVER, -OVER, OVER);   // drag + slow drift, in sync with the sway
+  const slide = Math.sin(t * 0.23) * 0.5 * OVER;     // the cropped sides drift slowly into view, in sync with the sway
   gl.depthMask(true);   // must be on, or the depth buffer is never cleared
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-  gl.uniformMatrix3fv(U.uR, false, R);
+  gl.uniformMatrix3fv(U.uR, false, R); gl.uniform3fv(U.uPiv, PIV);
+  gl.uniform3fv(U.uLight, LIGHT); gl.uniform1f(U.uSpin, spin.a);
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
   gl.uniform1f(U.uF, view.f); gl.uniform2f(U.uOff, view.ox + slide * 6 * asp / view.f, view.oy);
   gl.uniform1f(U.uPs, Math.max(1.6, view.f * cv.height / 1080));   // points scale with the bouquet's on-screen size
   gl.uniform1f(U.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
 
   gl.disable(gl.BLEND); gl.depthMask(true);
-  gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uBias, 0);
+  gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uBias, 0); gl.uniform1f(U.uLit, 1);
   bind(B.pts); gl.drawArrays(gl.POINTS, 0, B.pts.n);
+  gl.uniform1f(U.uLit, 0);
 
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-  gl.uniform1f(U.uAlpha, 0.2);
+  gl.uniform1f(U.uAlpha, 0.2); gl.uniform1f(U.uBack, 1);
   bind(B.conn); gl.drawArrays(gl.LINES, 0, B.conn.n);
+  gl.uniform1f(U.uBack, 0);
   gl.uniform1f(U.uAlpha, 0.7); gl.uniform1f(U.uBias, 0.004);
   bind(B.hair); gl.drawArrays(gl.LINES, 0, B.hair.n);
   requestAnimationFrame(frameLoop);
