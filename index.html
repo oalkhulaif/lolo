@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
 <title>Lily Point-Lines</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden}
-  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 </style>
 </head>
 <body>
@@ -255,9 +257,28 @@ function buildScene() {
 }
 buildScene();
 
+// How big the bouquet looks to the camera (x/w, y/w with w = 6 - z), so portrait screens can frame it whole
+const BOX = (() => {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < PTS.length; i += 11) {
+    const w = 6 - PTS[i + 2], x = PTS[i] / w, y = PTS[i + 1] / w;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, hw: (x1 - x0) / 2, hh: (y1 - y0) / 2 };
+})();
+
+// Landscape keeps the original framing (stems run off the bottom edge).
+// Portrait shows the whole bouquet, centred and as large as the screen allows.
+function framing(asp) {
+  const wideF = Math.min(3, 6 * asp / 1.8);
+  const fitF = Math.min(0.90 * asp / BOX.hw, 0.94 / BOX.hh);  // more side margin: the sway moves it sideways
+  const k = smooth(1.0, 0.8, asp);                       // 0 on landscape, 1 on portrait
+  return { f: wideF + (fitF - wideF) * k, ox: -6 * BOX.cx * k, oy: 0.22 + (-6 * BOX.cy - 0.22) * k };
+}
+
 const VS = `
 attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
-uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair;
+uniform mat3 uR; uniform vec2 uOff; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair;
 varying vec4 vC;
 vec3 flow(vec3 p, float t){
   return vec3(
@@ -276,7 +297,7 @@ void main(){
   p += tip * hv;
   vec3 q = uR * p;
   float w = 6.0 - q.z;
-  gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF, (-q.z*0.15 - uBias)*w, w);
+  gl_Position = vec4((q.x + uOff.x)*uF/uAsp, (q.y + uOff.y)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = uPs * 6.0 / w;
   vC = vec4(aCol, uAlpha * (1.0 - 0.45*tip));
 }`;
@@ -286,7 +307,7 @@ const prog = gl.createProgram();
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
 const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF']) loc[n] = gl.getAttribLocation(prog, n);
-const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair']) U[n] = gl.getUniformLocation(prog, n);
+const U = {}; for (const n of ['uR', 'uOff', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair']) U[n] = gl.getUniformLocation(prog, n);
 
 function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
@@ -300,14 +321,23 @@ function bind(o) {
 
 let W, H, DPR;
 function resize() {
+  // Size from the canvas's own box: on phones it can differ from innerWidth/innerHeight while toolbars move
   DPR = Math.min(window.devicePixelRatio || 1, 2);
-  W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR;
+  W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight;
+  const w = Math.round(W * DPR), h = Math.round(H * DPR);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   gl.viewport(0, 0, cv.width, cv.height);
 }
 addEventListener('resize', resize); resize();
+if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);
 
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-addEventListener('pointermove', e => { mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; });
+const aim = e => { mouse.tx = clamp(e.clientX / W * 2 - 1, -1, 1); mouse.ty = clamp(e.clientY / H * 2 - 1, -1, 1); };
+addEventListener('pointermove', aim);
+addEventListener('pointerdown', aim);   // touch: tilt toward the finger as soon as it lands
+// A finger has no hover, so drift back to centre when it lifts
+const settle = e => { if (e.pointerType !== 'mouse') mouse.tx = mouse.ty = 0; };
+addEventListener('pointerup', settle); addEventListener('pointercancel', settle);
 let paused = false, t = 0, last = performance.now();
 addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
 
@@ -318,14 +348,14 @@ function frameLoop(now) {
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
   // R = Rx * Ry  (column-major)
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
-  const asp = cv.width / cv.height;
+  const asp = cv.width / cv.height, view = framing(asp);
   gl.depthMask(true);   // must be on, or the depth buffer is never cleared
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   gl.uniformMatrix3fv(U.uR, false, R);
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
-  gl.uniform1f(U.uF, Math.min(6 / 2.0, 6 * asp / 1.8));
-  gl.uniform1f(U.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
+  gl.uniform1f(U.uF, view.f); gl.uniform2f(U.uOff, view.ox, view.oy);
+  gl.uniform1f(U.uPs, Math.max(1.6, view.f * cv.height / 1080));   // points scale with the bouquet's on-screen size
   gl.uniform1f(U.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
 
   gl.disable(gl.BLEND); gl.depthMask(true);
