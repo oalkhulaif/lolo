@@ -12,14 +12,12 @@ html,body{margin:0;height:100%;overflow:hidden}
 body{background:radial-gradient(110% 80% at 50% 42%,#2b2730 0%,#1a181c 48%,#0d0c0e 100%);touch-action:none;-webkit-user-select:none;user-select:none;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
 canvas.drag{cursor:grabbing}
-#msg{position:fixed;left:0;right:0;bottom:calc(20px + env(safe-area-inset-bottom));text-align:center;color:#d9d0e6;opacity:.8;transition:opacity 1.4s;pointer-events:none;padding:0 16px}
-#msg.hide{opacity:0}
-@media (prefers-reduced-motion:reduce){#msg{transition:none}}
+#msg{position:fixed;left:0;right:0;bottom:calc(20px + env(safe-area-inset-bottom));text-align:center;color:#d9d0e6;pointer-events:none;padding:0 16px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="msg">Arranging the flowers…</div>
+<div id="msg"></div>
 <script>
 {
 'use strict';
@@ -857,7 +855,7 @@ function draw(now) {
   const W = canvas.width, H = canvas.height, asp = W / H;
   const fov = 30 * DEG, tn = Math.tan(fov / 2);
   const fitH = 70 / tn, fitW = 57 / (tn * asp);
-  const dist = Math.max(fitH, fitW * (asp < 0.8 ? 0.68 : 1)) * 1.03 / zoom;   // phones: fill the height, let lily tips crop
+  const dist = Math.max(fitH, fitW * (asp < 0.8 ? 0.75 : 1)) * 1.03 / zoom;   // phones: fill the height, let lily tips crop
   const sway = reduceMotion ? 0 : 1;
   const model = M4.mul(M4.mul(M4.rx(pitch + 0.015 * Math.sin(t * 0.7) * sway), M4.rz(0.02 * Math.sin(t * 0.9) * sway)), M4.ry(yaw));
   const vp = M4.mul(M4.persp(fov, asp, Math.max(10, dist - 160), dist + 200), M4.look([0, 0, dist], [0, 0, 0], [0, 1, 0]));
@@ -948,16 +946,12 @@ addEventListener('keydown', e => {
 
 // ------------------------------------------------------------------ start
 function build() {
-  msg.classList.remove('hide');
-  msg.textContent = 'Arranging the flowers…';
   setTimeout(() => {
     const t = performance.now();
     arrange();
     upload(buildMesh());
     window.bouquetStats = { faces, ms: Math.round(performance.now() - t), S, report };
     slowSince = 0;                       // the build itself blocks a frame; don't count it as slowness
-    msg.textContent = coarse ? 'Drag to turn · pinch to zoom · double-tap to pause' : 'Drag to turn · scroll to zoom · space pauses · R rearranges';
-    setTimeout(() => msg.classList.add('hide'), 4500);
   }, 40);
 }
 build();
