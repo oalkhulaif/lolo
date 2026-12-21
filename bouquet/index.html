@@ -855,7 +855,7 @@ function draw(now) {
   const W = canvas.width, H = canvas.height, asp = W / H;
   const fov = 30 * DEG, tn = Math.tan(fov / 2);
   const fitH = 70 / tn, fitW = 57 / (tn * asp);
-  const dist = Math.max(fitH, fitW * (asp < 0.8 ? 0.75 : 1)) * 1.03 / zoom;   // phones: fill the height, let lily tips crop
+  const dist = Math.max(fitH, fitW * (asp < 0.8 ? 0.9 : 1)) * 1.03 / zoom;   // phones: nearly the whole width, lily tips just touch the edges
   const sway = reduceMotion ? 0 : 1;
   const model = M4.mul(M4.mul(M4.rx(pitch + 0.015 * Math.sin(t * 0.7) * sway), M4.rz(0.02 * Math.sin(t * 0.9) * sway)), M4.ry(yaw));
   const vp = M4.mul(M4.persp(fov, asp, Math.max(10, dist - 160), dist + 200), M4.look([0, 0, dist], [0, 0, 0], [0, 1, 0]));
