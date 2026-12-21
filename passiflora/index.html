@@ -8,18 +8,15 @@
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 canvas.drag{cursor:grabbing}
-#hint{position:fixed;left:0;right:0;bottom:22px;text-align:center;font:13px/1.5 system-ui,-apple-system,sans-serif;color:rgba(214,196,255,.6);letter-spacing:.05em;pointer-events:none;transition:opacity 2s;user-select:none}
-#hint b{font-weight:500;color:rgba(235,225,255,.8)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint"><b>Passiflora</b> &nbsp;·&nbsp; drag to turn &nbsp;·&nbsp; space pause &nbsp;·&nbsp; R replay</div>
 <script>
 (()=>{
-const cv=document.getElementById('c'),hint=document.getElementById('hint');
+const cv=document.getElementById('c');
 const gl=cv.getContext('webgl',{antialias:true,alpha:false});
-if(!gl){hint.textContent='This page needs WebGL. Open it in Chrome on a computer.';return}
+if(!gl){document.body.insertAdjacentHTML('beforeend','<p style="position:fixed;inset:0;margin:auto;height:1em;text-align:center;color:#cbb8ff;font:15px system-ui,sans-serif">This page needs WebGL. Open it in Chrome on a computer.</p>');return}
 
 /* ---------- small math ---------- */
 const TAU=Math.PI*2;
@@ -47,7 +44,7 @@ const put=(A,o,b,c,a,s,ap,bl,k)=>A.push(o[0],o[1],o[2],b[0],b[1],b[2],c[0],c[1],
 const sp=(o,b,c,s,ap,bl,k=0)=>put(SOL,o,b,c,1,s,ap,bl,k);
 const gw=(o,b,c,s,a,ap,bl,k=0)=>put(GLO,o,b,c,a,s,ap,bl,k);
 
-const W=-1;                         // water level
+const W=-1,STEM_XZ=[.05,.12];       // water level, where the main stem meets it
 const C=[0,-.3,0];                  // flower centre
 const N=nrm([0,.42,-1]);            // flower faces the viewer, tilted up
 const [U0,V0]=basis(N);
@@ -57,60 +54,64 @@ const shade=n=>Math.min(1,.22+.55*Math.abs(dot(n,L1))+.3*Math.abs(dot(n,L2)));
 const surfN=(f,t,w)=>nrm(crs(sub(f(Math.min(1,t+.01),w),f(Math.max(0,t-.01),w)),sub(f(t,Math.min(1,w+.03)),f(t,Math.max(-1,w-.03)))));
 const ROT=.35;
 
-/* ---------- petals & sepals ---------- */
-for(let k=0;k<10;k++){
-  const sep=k%2===0,a=ROT+k*Math.PI/5+(rnd()-.5)*.06,d=dirA(a),sd=crs(N,d);
-  const Lp=(sep?.43:.39)*(.95+rnd()*.1),Wp=sep?.084:.078;
-  const hw=t=>Wp*Math.pow(Math.max(0,Math.sin(Math.PI*Math.pow(t,.6))),.75)*(1-.15*t)+.004;
-  const lift=sep?-.012:.004,droop=.1+rnd()*.05;
-  const O=(t,w)=>{const h=hw(t);return add(C,sc(d,.03+t*Lp),sc(sd,w*h),sc(N,lift+.075*t-droop*t*t*t+.42*h*w*w))};
-  const Rb=sep?1:.84;
-  const Bd=(t,w)=>{const r=(.064*Math.sin(Math.PI*Math.pow(t,.72))+.024*(1-t))*Rb;return add(C,sc(N,.02+t*Lp*.64),sc(dirA(a+w*.66),r))};
-  const ap=.9+rnd()*.3,bl=(sep?2.3:2.75)+k*.05;
-  const cnt=sep?3600:3300;
-  for(let j=0;j<cnt;j++){
-    const t=rnd();if(rnd()*Wp*1.05>hw(t)){j--;continue}
-    const w=rnd()*2-1,e=Math.abs(w),n=surfN(O,t,w),l=shade(n);
-    let c=sep?mix([.2,.09,.4],[.66,.52,.95],l):mix([.32,.15,.64],[.86,.76,1],l);
-    if(t<.16)c=mix([.32,.05,.58],c,t/.16);
-    if(Math.abs(Math.sin(w*Math.PI*3.5))<.09&&t>.1)c=mix(c,[.5,.25,.88],.5);
-    if(e>.88)c=mix(c,[.97,.92,1],.45);
-    if(rnd()<.015)c=sc(c,.6);
-    sp(O(t,w),Bd(t,w),c,.0068+rnd()*.002,ap,bl+t*.35);
-  }
-  for(const sg of[-1,1])for(let j=0;j<=60;j++){const t=j/60;sp(O(t,sg),Bd(t,sg),[.9,.82,1],.0055,ap,bl+t*.35)}
-}
-
-/* ---------- corona filaments ---------- */
+/* ---------- one passion flower: centre C, facing N, scale K, starts at t0 ---------- */
 const corCol=t=>t<.2?mix([.18,.02,.3],[.46,.07,.72],t/.2):t<.3?mix([.46,.07,.72],[1,.97,1],(t-.2)/.1):t<.4?[1,.97,1]:t<.47?mix([1,.97,1],[.5,.2,.84],(t-.4)/.07):t<.62?[.5,.2,.84]:t<.68?mix([.5,.2,.84],[.86,.76,1],(t-.62)/.06):t<.74?mix([.86,.76,1],[.42,.12,.78],(t-.68)/.06):mix([.42,.12,.78],[.66,.4,1],(t-.74)/.26);
-const NF=170;
-for(let i=0;i<NF;i++){
-  const a=ROT+i/NF*TAU+(rnd()-.5)*.025,d=dirA(a),sd=crs(N,d);
-  const r0=.045,r1=.25+rnd()*.06,ph=rnd()*TAU,fr=17+rnd()*9,wv=.007+rnd()*.004;
-  const F=t=>add(C,sc(d,r0+(r1-r0)*t),sc(sd,Math.sin(t*fr+ph)*wv*t),sc(N,.06+.045*Math.sin(t*2.5)-.05*t*t+Math.cos(t*fr+ph)*.004*t));
-  const Fb=t=>add(C,sc(N,.04+t*.15),sc(d,.016+.01*t));
-  const bl=3.1+rnd()*.5,M=46;
-  for(let j=0;j<=M;j++){const t=j/M;sp(F(t),Fb(t),corCol(t),.0064,2.2,bl+t*.5)}
-  if(i%3===0)gw(F(.35),Fb(.35),[.85,.75,1],.05,.1,2.2,bl+.2);
+function flower(C,N,K,t0){
+  N=nrm(N);const[U,V]=basis(N),dA=a=>add(sc(U,Math.cos(a)),sc(V,Math.sin(a))),rot=rnd()*TAU,KK=K*K;
+  /* petals & sepals */
+  for(let k=0;k<10;k++){
+    const sep=k%2===0,a=rot+k*Math.PI/5+(rnd()-.5)*.06,d=dA(a),sd=crs(N,d);
+    const Lp=(sep?.43:.39)*(.95+rnd()*.1)*K,Wp=(sep?.084:.078)*K;
+    const hw=t=>Wp*Math.pow(Math.max(0,Math.sin(Math.PI*Math.pow(t,.6))),.75)*(1-.15*t)+.004*K;
+    const lift=(sep?-.012:.004)*K,droop=(.1+rnd()*.05)*K;
+    const O=(t,w)=>{const h=hw(t);return add(C,sc(d,.03*K+t*Lp),sc(sd,w*h),sc(N,lift+.075*K*t-droop*t*t*t+.42*h*w*w))};
+    const Rb=sep?1:.84;
+    const Bd=(t,w)=>{const r=(.064*Math.sin(Math.PI*Math.pow(t,.72))+.024*(1-t))*Rb*K;return add(C,sc(N,.02*K+t*Lp*.64),sc(dA(a+w*.66),r))};
+    const ap=t0+.9+rnd()*.3,bl=t0+(sep?2.3:2.75)+k*.05;
+    const cnt=Math.round((sep?3600:3300)*KK);
+    for(let j=0;j<cnt;j++){
+      const t=rnd();if(rnd()*Wp*1.05>hw(t)){j--;continue}
+      const w=rnd()*2-1,e=Math.abs(w),l=shade(surfN(O,t,w));
+      let c=sep?mix([.2,.09,.4],[.66,.52,.95],l):mix([.32,.15,.64],[.86,.76,1],l);
+      if(t<.16)c=mix([.32,.05,.58],c,t/.16);
+      if(Math.abs(Math.sin(w*Math.PI*3.5))<.09&&t>.1)c=mix(c,[.5,.25,.88],.5);
+      if(e>.88)c=mix(c,[.97,.92,1],.45);
+      if(rnd()<.015)c=sc(c,.6);
+      sp(O(t,w),Bd(t,w),c,.0068+rnd()*.002,ap,bl+t*.35);
+    }
+    const M=Math.max(20,Math.round(60*K));
+    for(const sg of[-1,1])for(let j=0;j<=M;j++){const t=j/M;sp(O(t,sg),Bd(t,sg),[.9,.82,1],.0055,ap,bl+t*.35)}
+  }
+  /* corona filaments */
+  const NF=Math.round(170*Math.max(.6,K));
+  for(let i=0;i<NF;i++){
+    const a=rot+i/NF*TAU+(rnd()-.5)*.025,d=dA(a),sd=crs(N,d);
+    const r0=.045*K,r1=(.25+rnd()*.06)*K,ph=rnd()*TAU,fr=17+rnd()*9,wv=(.007+rnd()*.004)*K;
+    const F=t=>add(C,sc(d,r0+(r1-r0)*t),sc(sd,Math.sin(t*fr+ph)*wv*t),sc(N,(.06+.045*Math.sin(t*2.5)-.05*t*t+Math.cos(t*fr+ph)*.004*t)*K));
+    const Fb=t=>add(C,sc(N,(.04+t*.15)*K),sc(d,(.016+.01*t)*K));
+    const bl=t0+3.1+rnd()*.5,M=Math.max(18,Math.round(46*K));
+    for(let j=0;j<=M;j++){const t=j/M;sp(F(t),Fb(t),corCol(t),.0064,t0+2.2,bl+t*.5)}
+    if(i%3===0)gw(F(.35),Fb(.35),[.85,.75,1],.05*K,.1,t0+2.2,bl+.2);
+  }
+  const NI=Math.round(70*Math.max(.6,K));
+  for(let i=0;i<NI;i++){const a=i/NI*TAU,d=dA(a);
+    for(let j=0;j<=12;j++){const t=j/12,p=add(C,sc(d,(.03+.035*t)*K),sc(N,(.06+.045*t)*K));sp(p,add(C,sc(N,(.05+t*.05)*K)),mix([.25,.02,.35],[.85,.7,1],t),.005,t0+2.3,t0+3.4+t*.3)}}
+  /* centre: column, ovary, stamens, styles */
+  const top=add(C,sc(N,.17*K)),Cb=add(C,sc(N,.08*K)),hide=p=>add(Cb,sc(sub(p,Cb),.2));
+  for(let j=0;j<800*KK;j++){const s=rnd(),p=add(mix(add(C,sc(N,.05*K)),top,s),sc(ball(),.009*K));sp(p,hide(p),mix([.25,.36,.22],[.48,.6,.38],s),.006,t0+2.4,t0+3.9)}
+  for(let j=0;j<600*KK;j++){const q=ball(),p=add(top,sc(U,q[0]*.016*K),sc(V,q[2]*.016*K),sc(N,q[1]*.022*K));sp(p,hide(p),mix([.35,.5,.3],[.6,.75,.45],(q[1]+1)/2),.006,t0+2.4,t0+4)}
+  for(let k=0;k<5;k++){const a=rot+.2+k*TAU/5,d=dA(a),sd=crs(N,d);
+    const s0=add(top,sc(N,-.012*K)),mid=add(top,sc(d,.045*K),sc(N,.004*K)),E=add(top,sc(d,.075*K),sc(N,-.03*K));
+    for(let j=0;j<=26;j++){const t=j/26,p=bez(s0,mid,E,t);sp(p,hide(p),[.55,.68,.45],.005,t0+2.4,t0+4.1+t*.3)}
+    for(let j=0;j<280*KK;j++){const p=add(E,sc(sd,(rnd()-.5)*.045*K),sc(ball(),.006*K),sc(N,-.004*K));sp(p,hide(p),mix([.98,.85,.35],[.72,.56,.16],rnd()),.006,t0+2.4,t0+4.3)}
+    gw(E,hide(E),[1,.82,.38],.07*K,.22,t0+2.4,t0+4.4)}
+  for(let k=0;k<3;k++){const a=rot+.9+k*TAU/3,d=dA(a);
+    const s0=add(top,sc(N,.012*K)),mid=add(top,sc(d,.025*K),sc(N,.05*K)),E=add(top,sc(d,.055*K),sc(N,.06*K));
+    for(let j=0;j<=26;j++){const t=j/26,p=bez(s0,mid,E,t);sp(p,hide(p),[.52,.32,.58],.0055,t0+2.4,t0+4.2+t*.3)}
+    for(let j=0;j<260*KK;j++){const p=add(E,sc(ball(),.011*K*Math.cbrt(rnd())));sp(p,hide(p),mix([.35,.16,.3],[.62,.42,.48],rnd()),.006,t0+2.4,t0+4.4)}}
+  const h=add(C,sc(N,.08*K));gw(h,h,[.42,.12,.85],.95*K,.1,t0+2.6,0);gw(h,h,[.75,.55,1],.36*K,.12,t0+3.4,0);
 }
-for(let i=0;i<70;i++){const a=i/70*TAU,d=dirA(a);
-  for(let j=0;j<=12;j++){const t=j/12,p=add(C,sc(d,.03+.035*t),sc(N,.06+.045*t));sp(p,add(C,sc(N,.05+t*.05)),mix([.25,.02,.35],[.85,.7,1],t),.005,2.3,3.4+t*.3)}}
-
-/* ---------- centre: column, ovary, stamens, styles ---------- */
-const top=add(C,sc(N,.17)),Cb=add(C,sc(N,.08));
-const hide=p=>add(Cb,sc(sub(p,Cb),.2));
-for(let j=0;j<800;j++){const s=rnd(),p=add(mix(add(C,sc(N,.05)),top,s),sc(ball(),.009));sp(p,hide(p),mix([.25,.36,.22],[.48,.6,.38],s),.006,2.4,3.9)}
-for(let j=0;j<600;j++){const q=ball(),p=add(top,sc(U0,q[0]*.016),sc(V0,q[2]*.016),sc(N,q[1]*.022));sp(p,hide(p),mix([.35,.5,.3],[.6,.75,.45],(q[1]+1)/2),.006,2.4,4)}
-for(let k=0;k<5;k++){const a=ROT+.2+k*TAU/5,d=dirA(a),sd=crs(N,d);
-  const s0=add(top,sc(N,-.012)),mid=add(top,sc(d,.045),sc(N,.004)),E=add(top,sc(d,.075),sc(N,-.03));
-  for(let j=0;j<=26;j++){const t=j/26,p=bez(s0,mid,E,t);sp(p,hide(p),[.55,.68,.45],.005,2.4,4.1+t*.3)}
-  for(let j=0;j<280;j++){const p=add(E,sc(sd,(rnd()-.5)*.045),sc(ball(),.006),sc(N,-.004));sp(p,hide(p),mix([.98,.85,.35],[.72,.56,.16],rnd()),.006,2.4,4.3)}
-  gw(E,hide(E),[1,.82,.38],.07,.22,2.4,4.4)}
-for(let k=0;k<3;k++){const a=ROT+.9+k*TAU/3,d=dirA(a);
-  const s0=add(top,sc(N,.012)),mid=add(top,sc(d,.025),sc(N,.05)),E=add(top,sc(d,.055),sc(N,.06));
-  for(let j=0;j<=26;j++){const t=j/26,p=bez(s0,mid,E,t);sp(p,hide(p),[.52,.32,.58],.0055,2.4,4.2+t*.3)}
-  for(let j=0;j<260;j++){const p=add(E,sc(ball(),.011*Math.cbrt(rnd())));sp(p,hide(p),mix([.35,.16,.3],[.62,.42,.48],rnd()),.006,2.4,4.4)}}
-{const h=add(C,sc(N,.08));gw(h,h,[.42,.12,.85],.95,.1,2.6,0);gw(h,h,[.75,.55,1],.36,.12,3.4,0)}
+flower(C,N,1,0);
 
 /* ---------- stem, leaves, tendrils, side bud ---------- */
 const B0=add(C,sc(N,-.02),[0,-.02,0]);
@@ -153,8 +154,37 @@ tendril(at(.72),[.8,.7,-.2],.9,.8);
     const rib=Math.abs(Math.sin(Math.atan2(q[2],q[0])*2.5))<.12;sp(p,p,mix(rib?[.2,.36,.22]:[.1,.22,.13],[.55,.38,.85],tip*tip),.006,1.1+tip*.3,0)}
   gw(add(be,sc(bd,.08)),add(be,sc(bd,.08)),[.5,.25,.9],.14,.08,1.4,0)}
 
+/* ---------- more flowers: two side blooms on the main vine, more rising from the water ---------- */
+function stemAlong(ctrl,ap,r=.011){const P=curve(ctrl),n=P.length;
+  for(let i=0;i<n;i++){const s=i/n,p=P[i],tg=nrm(sub(P[Math.min(n-1,i+1)],P[Math.max(0,i-1)])),[a,b]=basis(tg),rr=r*(1-.3*s);
+    for(let j=0;j<12;j++){const an=rnd()*TAU,nn=add(sc(a,Math.cos(an)),sc(b,Math.sin(an))),q=add(p,sc(nn,rr));sp(q,q,mix([.05,.12,.07],[.22,.38,.24],shade(nn)),.006,ap+s,0)}}
+  return P}
+{const p0=at(.42),C2=[-.62,-.5,.24],N2=nrm([-.45,.45,-1]);
+  stemAlong([p0,add(p0,[-.16,.03,.06]),add(C2,[.08,-.12,-.02]),sub(C2,sc(N2,.012))],.5,.009);flower(C2,N2,.6,.9)}
+{const p0=at(.2),C3=[.6,-.62,.22],N3=nrm([.5,.45,-1]);
+  stemAlong([p0,add(p0,[.16,.02,.05]),add(C3,[-.08,-.1,-.02]),sub(C3,sc(N3,.012))],.4,.009);flower(C3,N3,.52,1.6)}
+const RIP=[STEM_XZ];
+const PADS=[[-.78,.38,.17],[.82,.18,.14],[-.5,-.62,.11],[1.3,1.0,.2],[-1.4,1.25,.19],[.5,-.9,.1],[.1,1.0,.15],[-2.2,.3,.2],[2.1,-.2,.18]];
+function waterFlower(x,y,z,K,t0){
+  const Cf=[x,y,z],Nf=nrm([-x*.25,.5,-1]),base=[x+(rnd()-.5)*.12,W-.02,z+(rnd()-.5)*.12],tip=sub(Cf,sc(Nf,.02*K));
+  const P=stemAlong([base,add(mix(base,tip,.4),[(rnd()-.5)*.08,0,(rnd()-.5)*.05]),add(mix(base,tip,.75),[(rnd()-.5)*.06,0,(rnd()-.5)*.04]),tip],t0-.8,.009);
+  if(rnd()<.75)leaf(P[Math.floor(P.length*.35)],[rnd()<.5?-1:1,.2,-.3],.55+K*.4,t0-.2);
+  flower(Cf,Nf,K,t0);RIP.push([base[0],base[2]]);
+}
+const SPOTS=[[0,0],[-.62,.24],[.6,.22]];
+[[-1.15,-.6,.75,.55,1.2],[1.2,-.63,.65,.5,2.0],[-.6,-.7,1.65,.45,2.8],[.85,-.68,1.95,.45,3.4],[-1.8,-.64,1.95,.45,4.0],[1.85,-.62,1.55,.45,4.6],[.15,-.74,2.95,.4,5.2],[-1.6,-.78,-.3,.38,3.0],[2.3,-.7,.2,.4,5.6]].forEach(([x,y,z,K,t0])=>{SPOTS.push([x,z]);waterFlower(x,y,z,K,t0)});
+/* a wider field: more flowers scattered over the water, keeping the main plant's reflection clear */
+for(let i=0,tries=0;i<18&&tries<6000;tries++){
+  const x=(rnd()-.5)*7,z=-.9+rnd()*5.6;
+  if(Math.abs(x)<1.05&&z<1.35)continue;
+  if(SPOTS.some(([a,b])=>Math.hypot(a-x,b-z)<.62))continue;
+  if(PADS.some(([a,b,r])=>Math.hypot(a-x,b-z)<r+.18))continue;
+  SPOTS.push([x,z]);
+  const K=.34+rnd()*.16;waterFlower(x,W+.25+rnd()*.14+K*.2,z,K,1.4+i*.38+rnd()*.4);i++;
+}
+
 /* ---------- lily pads on the water ---------- */
-[[-.78,.38,.17],[.82,.18,.14],[-.5,-.62,.11],[1.3,1.0,.2],[-1.4,1.25,.19],[.5,-.9,.1],[.1,1.0,.15],[-2.2,.3,.2],[2.1,-.2,.18]].forEach(([x,z,r])=>{
+PADS.forEach(([x,z,r])=>{
   const notch=rnd()*TAU,cnt=Math.round(42000*Math.PI*r*r),ap=.2+rnd()*.6;
   for(let j=0;j<cnt;j++){const rr=r*Math.sqrt(rnd()),an=rnd()*TAU,da=Math.abs(((an-notch)%TAU+TAU+Math.PI)%TAU-Math.PI);if(da<.2*(rr/r)+.02)continue;
     const p=[x+Math.cos(an)*rr,W+.004+.006*(rr/r)*(rr/r),z+Math.sin(an)*rr];
@@ -189,7 +219,7 @@ void main(){vec2 q=gl_PointCoord*2.-1.;float d=dot(q,q);if(d>1.)discard;
   else{float a=vC.a*(1.-smoothstep(.55,1.,d));if(a<.01)discard;gl_FragColor=vec4(vC.rgb,a);}}`;
 const VS_BG=`attribute vec2 aV;void main(){gl_Position=vec4(aV,0.,1.);}`;
 const FS_BG=`precision highp float;
-uniform vec3 uCam,uRt,uUp,uFw;uniform vec2 uRes,uStem;uniform float uT,uTan,uAsp,uW,uSky,uBloom;
+uniform vec3 uCam,uRt,uUp,uFw;uniform vec2 uRes,uStem,uRip[10];uniform float uT,uTan,uAsp,uW,uSky,uBloom;
 float h21(vec2 p){p=fract(p*vec2(233.34,851.73));p+=dot(p,p+23.45);return fract(p.x*p.y);}
 float h31(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -228,6 +258,7 @@ void main(){
     g+=k1*.006*cos(dot(k1,xz)+uT*.9)+k2*.005*cos(dot(k2,xz)-uT*.7)+k3*.0022*cos(dot(k3,xz)+uT*1.6)+k4*.0012*cos(dot(k4,xz)-uT*2.1);
     vec2 dv=xz-uStem;float r=length(dv)+1e-4;
     g+=dv/r*.045*cos(r*18.-uT*1.4)*exp(-r*1.3)*smoothstep(0.,.08,r);
+    for(int i=1;i<10;i++){vec2 e=xz-uRip[i];float q=length(e)+1e-4;g+=e/q*.025*cos(q*22.-uT*1.2+float(i)*2.)*exp(-q*2.5)*smoothstep(0.,.06,q);}
     g/=1.+t*.25;
     vec3 n=normalize(vec3(-g.x,1.,-g.y)),rr=reflect(rd,n);rr.y=abs(rr.y);
     float fr=.03+.97*pow(1.-max(dot(-rd,n),0.),5.);
@@ -245,6 +276,7 @@ function prog(vs,fs,attrs){const p=gl.createProgram();
 const PT=prog(VS_PT,FS_PT,['aP','aQ','aC','aI','aK']),BG=prog(VS_BG,FS_BG,['aV']);
 const mkbuf=a=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);return b};
 const bSol={b:mkbuf(new Float32Array(SOL)),n:SOL.length/15},bGlo={b:mkbuf(new Float32Array(GLO)),n:GLO.length/15};
+const RIPF=new Float32Array(20);RIP.slice(0,10).forEach((r,i)=>{RIPF[i*2]=r[0];RIPF[i*2+1]=r[1]});
 const bQuad=mkbuf(new Float32Array([-1,-1,3,-1,-1,3]));
 const MAXPT=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]||64;
 function bindPts(o){gl.bindBuffer(gl.ARRAY_BUFFER,o.b);const S=60;
@@ -252,7 +284,7 @@ function bindPts(o){gl.bindBuffer(gl.ARRAY_BUFFER,o.b);const S=60;
   gl.vertexAttribPointer(2,4,gl.FLOAT,false,S,24);gl.vertexAttribPointer(3,4,gl.FLOAT,false,S,40);gl.vertexAttribPointer(4,1,gl.FLOAT,false,S,56)}
 
 /* ---------- camera & input ---------- */
-const T=[0,-.66,0],DIST=2.35,STEM_XZ=[.05,.12];
+const T=[0,-.66,0],DIST=2.35;
 let yaw=0,el=.08,tyaw=0,tel=.08,vyaw=0,drag=null,mx=0,my=0,t=0,paused=false,last=performance.now();
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;if(reduce)t=9;
 let scale=Math.min(devicePixelRatio||1,2),fAcc=0,fN=0;
@@ -266,7 +298,6 @@ const end=()=>{drag=null;cv.classList.remove('drag')};
 cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
 let lastTap=0;cv.addEventListener('pointerdown',()=>{const n=performance.now();if(n-lastTap<300)t=0;lastTap=n});
 addEventListener('keydown',e=>{if(e.code==='Space'){paused=!paused;e.preventDefault()}if(e.code==='KeyR'){t=0;paused=false}});
-setTimeout(()=>hint.style.opacity=0,7000);
 
 function camera(asp){
   const y=yaw+mx*.3+.12*Math.sin(t*.07),e=Math.min(.8,Math.max(0,el-my*.06)),ce=Math.cos(e);
@@ -293,7 +324,7 @@ function frame(now){
   for(let i=1;i<5;i++)gl.disableVertexAttribArray(i);
   gl.bindBuffer(gl.ARRAY_BUFFER,bQuad);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   const b=BG.u;gl.uniform3fv(b.uCam,cam.cam);gl.uniform3fv(b.uRt,cam.r);gl.uniform3fv(b.uUp,cam.u);gl.uniform3fv(b.uFw,cam.f);
-  gl.uniform2f(b.uRes,cv.width,cv.height);gl.uniform2fv(b.uStem,STEM_XZ);gl.uniform1f(b.uT,t);gl.uniform1f(b.uTan,cam.th);gl.uniform1f(b.uAsp,asp);
+  gl.uniform2f(b.uRes,cv.width,cv.height);gl.uniform2fv(b.uStem,STEM_XZ);gl.uniform2fv(b['uRip[0]'],RIPF);gl.uniform1f(b.uT,t);gl.uniform1f(b.uTan,cam.th);gl.uniform1f(b.uAsp,asp);
   gl.uniform1f(b.uW,W);gl.uniform1f(b.uSky,.25+.75*Math.min(1,t/4));gl.uniform1f(b.uBloom,Math.min(1,Math.max(0,(t-3)/3)));
   gl.drawArrays(gl.TRIANGLES,0,3);
   /* flower: reflection first, then the real thing */
